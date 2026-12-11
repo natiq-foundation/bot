@@ -154,7 +154,12 @@ class NatiqProvider:
             data = response.json()
 
         uuids: list[str] = []
-        for item in self._extract_list(data):
+        items = self._extract_list(data)
+        # If we fell back to an unfiltered list, keep only matching mushaf when possible.
+        mushaf_id = self._resolved_mushaf_id
+        if mushaf_id and any(isinstance(i, dict) and i.get("rasm_ol_mushaf") for i in items):
+            items = [i for i in items if isinstance(i, dict) and i.get("rasm_ol_mushaf") == mushaf_id]
+        for item in items:
             if isinstance(item, dict):
                 u = self._item_id(item)
                 if u:
@@ -398,9 +403,17 @@ class NatiqProvider:
             if surah.get("number") is not None:
                 metadata["surah"] = surah["number"]
 
+        # New API may provide surah id only at top level.
+        if ayah.get("surah_id") and "surah_uuid" not in metadata:
+            metadata["surah_uuid"] = ayah["surah_id"]
+
         # New API sometimes provides surah_number at top level.
         if ayah.get("surah_number") is not None and "surah" not in metadata:
             metadata["surah"] = ayah["surah_number"]
+
+        # Some takhtit/embedded payloads use surah_id only.
+        if ayah.get("surah_id") and "surah_uuid" not in metadata:
+            metadata["surah_uuid"] = ayah["surah_id"]
 
         breakers = ayah.get("breakers")
         if isinstance(breakers, list):
