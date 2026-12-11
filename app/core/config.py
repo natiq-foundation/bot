@@ -56,7 +56,8 @@ class Settings(BaseSettings):
     NATIQ_API_TIMEOUT: int = 120
 
     # Quran
-    QURAN_MUSHAF: str = "hafs"
+    # New Natiq API expects a rasm_ol_mushaf identifier (slug/id, e.g. "u").
+    QURAN_MUSHAF: str = "u"
     QURAN_TRANSLATION_LANGUAGE: str = "fa"
     QURAN_TRANSLATOR: str | None = None
 
