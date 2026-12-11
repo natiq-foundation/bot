@@ -90,7 +90,9 @@ class NatiqProvider:
             response = await self._get_with_retry("/mushafs/")
             mushafs = self._extract_list(response.json())
         except Exception as exc:
-            logger.warning("Failed to resolve mushaf %r, using as-is: %s", configured, exc)
+            logger.warning(
+                "Failed to resolve mushaf %r, using as-is: %s", configured, exc
+            )
             self._resolved_mushaf = configured
             return configured
 
@@ -110,7 +112,10 @@ class NatiqProvider:
             # Common alias: "hafs" maps to the Uthmani/Hafs rasm in this API.
             if configured_lower in {"hafs", "uthmani"}:
                 for item in mushafs:
-                    if isinstance(item, dict) and str(item.get("slug") or "").lower() == "u":
+                    if (
+                        isinstance(item, dict)
+                        and str(item.get("slug") or "").lower() == "u"
+                    ):
                         chosen = item
                         break
             if chosen is None:
@@ -157,8 +162,14 @@ class NatiqProvider:
         items = self._extract_list(data)
         # If we fell back to an unfiltered list, keep only matching mushaf when possible.
         mushaf_id = self._resolved_mushaf_id
-        if mushaf_id and any(isinstance(i, dict) and i.get("rasm_ol_mushaf") for i in items):
-            items = [i for i in items if isinstance(i, dict) and i.get("rasm_ol_mushaf") == mushaf_id]
+        if mushaf_id and any(
+            isinstance(i, dict) and i.get("rasm_ol_mushaf") for i in items
+        ):
+            items = [
+                i
+                for i in items
+                if isinstance(i, dict) and i.get("rasm_ol_mushaf") == mushaf_id
+            ]
         for item in items:
             if isinstance(item, dict):
                 u = self._item_id(item)
@@ -249,9 +260,15 @@ class NatiqProvider:
                     normalized = dict(item)
                     if item_uuid:
                         normalized.setdefault("uuid", item_uuid)
-                    if "ayah" not in normalized and normalized.get("ayah_number") is not None:
+                    if (
+                        "ayah" not in normalized
+                        and normalized.get("ayah_number") is not None
+                    ):
                         normalized["ayah"] = normalized.get("ayah_number")
-                    if "surah" not in normalized and normalized.get("surah_number") is not None:
+                    if (
+                        "surah" not in normalized
+                        and normalized.get("surah_number") is not None
+                    ):
                         normalized["surah"] = normalized.get("surah_number")
 
                     results.append(normalized)
@@ -313,7 +330,9 @@ class NatiqProvider:
             if wanted:
                 for item in translations:
                     translator = item.get("translator", {})
-                    name = translator.get("name") if isinstance(translator, dict) else None
+                    name = (
+                        translator.get("name") if isinstance(translator, dict) else None
+                    )
                     if isinstance(name, str) and name.lower() == wanted:
                         selected = item
                         break
@@ -373,9 +392,15 @@ class NatiqProvider:
             if metadata:
                 # Normalize takhtit metadata keys (new API uses ayah_number/surah_number).
                 normalized = dict(metadata)
-                if "ayah" not in normalized and normalized.get("ayah_number") is not None:
+                if (
+                    "ayah" not in normalized
+                    and normalized.get("ayah_number") is not None
+                ):
                     normalized["ayah"] = normalized.get("ayah_number")
-                if "surah" not in normalized and normalized.get("surah_number") is not None:
+                if (
+                    "surah" not in normalized
+                    and normalized.get("surah_number") is not None
+                ):
                     normalized["surah"] = normalized.get("surah_number")
                 # Merge in embedded breakers/surah as fallback for missing fields.
                 embedded = self._extract_ayah_breakers(ayah)
