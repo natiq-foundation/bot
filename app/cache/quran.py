@@ -47,9 +47,23 @@ class QuranCache:
         # uuid_surah_ayah maps an ayah UUID -> (surah_number, ayah_number).
         self.uuid_surah_ayah: dict[str, tuple[int, int]] = {}
 
+    @staticmethod
+    def _id_of(item: dict[str, Any], *keys: str) -> str | None:
+        for key in keys:
+            value = item.get(key)
+            if isinstance(value, str) and value:
+                return value
+        return None
+
     def set_ayahs(self, items: list[dict[str, Any]]) -> None:
         self.ayahs = items
-        self.ayah_map = {item["uuid"]: item for item in items if item.get("uuid")}
+        self.ayah_map = {}
+        for item in items:
+            uid = self._id_of(item, "uuid", "id")
+            if uid:
+                # Ensure internal code can always read `uuid`.
+                item.setdefault("uuid", uid)
+                self.ayah_map[uid] = item
 
         # Page indexes can only be built once takhtit metadata is present.
         self._clear_page_indexes()
@@ -58,7 +72,12 @@ class QuranCache:
 
     def set_takhtits(self, items: list[dict[str, Any]]) -> None:
         self.takhtits = items
-        self.takhtit_map = {item["uuid"]: item for item in items if item.get("uuid")}
+        self.takhtit_map = {}
+        for item in items:
+            uid = self._id_of(item, "uuid", "id", "ayah_id")
+            if uid:
+                item.setdefault("uuid", uid)
+                self.takhtit_map[uid] = item
 
         self._build_page_indexes()
 
@@ -69,18 +88,24 @@ class QuranCache:
         ayah: dict[str, Any], takhtit_map: dict[str, dict[str, Any]]
     ) -> dict[str, Any]:
         """Resolve surah/ayah/page metadata for an ayah, replicating provider fallback."""
-        uuid = ayah.get("uuid", "")
+        uuid = ayah.get("uuid") or ayah.get("id") or ""
         metadata = takhtit_map.get(uuid)
         if not metadata:
             metadata = {}
 
         result: dict[str, Any] = {}
 
-        if metadata.get("surah") is not None:
-            result["surah"] = int(metadata["surah"])
+        surah_val = metadata.get("surah")
+        if surah_val is None:
+            surah_val = metadata.get("surah_number")
+        if surah_val is not None:
+            result["surah"] = int(surah_val)
 
-        if metadata.get("ayah") is not None:
-            result["ayah"] = int(metadata["ayah"])
+        ayah_val = metadata.get("ayah")
+        if ayah_val is None:
+            ayah_val = metadata.get("ayah_number")
+        if ayah_val is not None:
+            result["ayah"] = int(ayah_val)
 
         if metadata.get("page") is not None:
             result["page"] = int(metadata["page"])
@@ -143,9 +168,12 @@ class QuranCache:
 
     def set_translations(self, items: list[dict[str, Any]]) -> None:
         self.translations = items
-        self.translation_map = {
-            item["ayah_uuid"]: item for item in items if item.get("ayah_uuid")
-        }
+        self.translation_map = {}
+        for item in items:
+            ayah_uuid = self._id_of(item, "ayah_uuid", "ayah_id")
+            if ayah_uuid:
+                item.setdefault("ayah_uuid", ayah_uuid)
+                self.translation_map[ayah_uuid] = item
 
         logger.info("Cached %s translations", len(self.translations))
 
@@ -156,7 +184,10 @@ class QuranCache:
 
         for surah in items:
             number = surah.get("number")
-            uuid = surah.get("uuid")
+            uuid = self._id_of(surah, "uuid", "id")
+
+            if uuid:
+                surah.setdefault("uuid", uuid)
 
             if number is not None:
                 self.surah_map[int(number)] = surah

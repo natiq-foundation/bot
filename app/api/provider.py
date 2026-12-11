@@ -25,6 +25,8 @@ class NatiqProvider:
         self._cache = cache
         self._settings = get_settings()
         self._takhtit_uuids: list[str] | None = None
+        self._resolved_mushaf: str | None = None
+        self._resolved_mushaf_id: str | None = None
 
     async def _get_with_retry(
         self,
@@ -66,20 +68,113 @@ class NatiqProvider:
 
         return []
 
+    @staticmethod
+    def _item_id(item: dict[str, Any]) -> str | None:
+        # New API uses `id`; keep `uuid` for backward compatibility.
+        value = item.get("id")
+        if not isinstance(value, str) or not value:
+            value = item.get("uuid")
+        return value if isinstance(value, str) and value else None
+
+    async def _resolve_mushaf_param(self) -> str:
+        """Resolve the configured mushaf to the new `rasm_ol_mushaf` value.
+
+        The new API expects a rasm/mushaf identifier (e.g. "u"). Older configs
+        may still use names like "hafs" or an id, so we resolve via /mushafs/.
+        """
+        if self._resolved_mushaf is not None:
+            return self._resolved_mushaf
+
+        configured = (self._settings.QURAN_MUSHAF or "").strip() or "u"
+        try:
+            response = await self._get_with_retry("/mushafs/")
+            mushafs = self._extract_list(response.json())
+        except Exception as exc:
+            logger.warning(
+                "Failed to resolve mushaf %r, using as-is: %s", configured, exc
+            )
+            self._resolved_mushaf = configured
+            return configured
+
+        chosen: dict[str, Any] | None = None
+        configured_lower = configured.lower()
+        for item in mushafs:
+            if not isinstance(item, dict):
+                continue
+            slug = str(item.get("slug") or "").lower()
+            name = str(item.get("name") or "").lower()
+            item_id = str(item.get("id") or "")
+            if configured_lower in {slug, name, item_id.lower()}:
+                chosen = item
+                break
+
+        if chosen is None:
+            # Common alias: "hafs" maps to the Uthmani/Hafs rasm in this API.
+            if configured_lower in {"hafs", "uthmani"}:
+                for item in mushafs:
+                    if (
+                        isinstance(item, dict)
+                        and str(item.get("slug") or "").lower() == "u"
+                    ):
+                        chosen = item
+                        break
+            if chosen is None:
+                for item in mushafs:
+                    if isinstance(item, dict) and item.get("is_primary"):
+                        chosen = item
+                        break
+            if chosen is None and mushafs and isinstance(mushafs[0], dict):
+                chosen = mushafs[0]
+
+        resolved = (
+            str(chosen.get("slug") or chosen.get("id") or configured)
+            if isinstance(chosen, dict)
+            else configured
+        )
+        resolved_id = str(chosen.get("id") or "") if isinstance(chosen, dict) else ""
+        logger.info("Resolved mushaf %r -> %r", configured, resolved)
+        self._resolved_mushaf = resolved
+        self._resolved_mushaf_id = resolved_id or None
+        return resolved
+
     async def _list_takhtit_uuids(self) -> list[str]:
         if self._takhtit_uuids is not None:
             return self._takhtit_uuids
 
-        response = await self._get_with_retry("/takhtits/")
-        data = response.json()
+        mushaf = await self._resolve_mushaf_param()
+        data = None
+        # New API currently accepts the mushaf ID for takhtits; try resolved ID,
+        # then slug, then unfiltered (and filter client-side) for compatibility.
+        for candidate in (self._resolved_mushaf_id, mushaf, None):
+            try:
+                params = {"rasm_ol_mushaf": candidate} if candidate else None
+                response = await self._get_with_retry("/takhtits/", params=params)
+                data = response.json()
+                break
+            except Exception:
+                data = None
+                continue
+        if data is None:
+            response = await self._get_with_retry("/takhtits/")
+            data = response.json()
 
         uuids: list[str] = []
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, dict):
-                    u = item.get("uuid")
-                    if isinstance(u, str) and u:
-                        uuids.append(u)
+        items = self._extract_list(data)
+        # If we fell back to an unfiltered list, keep only matching mushaf when possible.
+        mushaf_id = self._resolved_mushaf_id
+        if mushaf_id and any(
+            isinstance(i, dict) and i.get("rasm_ol_mushaf") for i in items
+        ):
+            items = [
+                i
+                for i in items
+                if isinstance(i, dict) and i.get("rasm_ol_mushaf") == mushaf_id
+            ]
+        for item in items:
+            if isinstance(item, dict):
+                u = self._item_id(item)
+                if u:
+                    uuids.append(u)
 
         if not uuids:
             logger.warning("No takhtits found from /takhtits/")
@@ -92,6 +187,7 @@ class NatiqProvider:
     async def list_ayahs(self) -> list[dict[str, Any]]:
         logger.info("Loading ayahs...")
 
+        mushaf = await self._resolve_mushaf_param()
         results: list[dict[str, Any]] = []
         offset = 0
         limit = 200
@@ -100,7 +196,7 @@ class NatiqProvider:
             response = await self._get_with_retry(
                 "/ayahs/",
                 params={
-                    "mushaf": self._settings.QURAN_MUSHAF,
+                    "rasm_ol_mushaf": mushaf,
                     "offset": offset,
                     "limit": limit,
                 },
@@ -150,13 +246,32 @@ class NatiqProvider:
 
                 added = 0
                 for item in items:
-                    item_uuid = item.get("uuid")
+                    # New API returns `id` (ayah id) and also `ayah_number`; keep both.
+                    item_uuid = self._item_id(item) or item.get("ayah_id")
                     if isinstance(item_uuid, str) and item_uuid:
                         if item_uuid in seen:
                             continue
                         seen.add(item_uuid)
+                    else:
+                        # No stable id; still append (cannot dedupe reliably).
+                        item_uuid = None
 
-                    results.append(item)
+                    # Normalize to the bot's internal shape (uuid/surah/ayah).
+                    normalized = dict(item)
+                    if item_uuid:
+                        normalized.setdefault("uuid", item_uuid)
+                    if (
+                        "ayah" not in normalized
+                        and normalized.get("ayah_number") is not None
+                    ):
+                        normalized["ayah"] = normalized.get("ayah_number")
+                    if (
+                        "surah" not in normalized
+                        and normalized.get("surah_number") is not None
+                    ):
+                        normalized["surah"] = normalized.get("surah_number")
+
+                    results.append(normalized)
                     added += 1
 
                 logger.info("Loaded %s takhtits", len(results))
@@ -179,10 +294,11 @@ class NatiqProvider:
     async def list_surahs(self) -> list[dict[str, Any]]:
         logger.info("Loading surahs...")
 
+        mushaf = await self._resolve_mushaf_param()
         response = await self._get_with_retry(
             "/surahs/",
             params={
-                "mushaf": self._settings.QURAN_MUSHAF,
+                "rasm_ol_mushaf": mushaf,
             },
         )
 
@@ -193,11 +309,12 @@ class NatiqProvider:
 
     async def list_translations(self) -> list[dict[str, Any]]:
         try:
+            mushaf = await self._resolve_mushaf_param()
             response = await self._get_with_retry(
                 "/translations/",
                 params={
                     "language": self._settings.QURAN_TRANSLATION_LANGUAGE,
-                    "mushaf": self._settings.QURAN_MUSHAF,
+                    "rasm_ol_mushaf": mushaf,
                 },
             )
 
@@ -208,23 +325,22 @@ class NatiqProvider:
                 return []
 
             selected = None
-            wanted = self._settings.QURAN_TRANSLATOR
+            wanted = (self._settings.QURAN_TRANSLATOR or "").strip().lower()
 
             if wanted:
                 for item in translations:
                     translator = item.get("translator", {})
-
-                    if (
-                        isinstance(translator, dict)
-                        and translator.get("name") == wanted
-                    ):
+                    name = (
+                        translator.get("name") if isinstance(translator, dict) else None
+                    )
+                    if isinstance(name, str) and name.lower() == wanted:
                         selected = item
                         break
 
             if selected is None:
                 selected = translations[0]
 
-            translation_uuid = selected.get("uuid")
+            translation_uuid = self._item_id(selected)
 
             if not translation_uuid:
                 return []
@@ -247,7 +363,14 @@ class NatiqProvider:
                 if not items:
                     break
 
-                results.extend(items)
+                # Normalize to internal shape: ayah_uuid/text
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    ayah_uuid = it.get("ayah_uuid") or it.get("ayah_id")
+                    if ayah_uuid and "ayah_uuid" not in it:
+                        it["ayah_uuid"] = ayah_uuid
+                    results.append(it)
 
                 if len(items) < limit:
                     break
@@ -262,12 +385,28 @@ class NatiqProvider:
             return []
 
     def _get_ayah_metadata(self, ayah: dict[str, Any]) -> dict[str, Any]:
-        ayah_uuid = ayah.get("uuid")
+        ayah_uuid = ayah.get("uuid") or ayah.get("id")
 
         if ayah_uuid:
             metadata = self._cache.takhtit_map.get(ayah_uuid)
             if metadata:
-                return metadata
+                # Normalize takhtit metadata keys (new API uses ayah_number/surah_number).
+                normalized = dict(metadata)
+                if (
+                    "ayah" not in normalized
+                    and normalized.get("ayah_number") is not None
+                ):
+                    normalized["ayah"] = normalized.get("ayah_number")
+                if (
+                    "surah" not in normalized
+                    and normalized.get("surah_number") is not None
+                ):
+                    normalized["surah"] = normalized.get("surah_number")
+                # Merge in embedded breakers/surah as fallback for missing fields.
+                embedded = self._extract_ayah_breakers(ayah)
+                for k, v in embedded.items():
+                    normalized.setdefault(k, v)
+                return normalized
 
         # Fall back to the position data embedded in the ayah itself
         # (breakers + surah object) so page lookups never go empty.
@@ -283,10 +422,23 @@ class NatiqProvider:
 
         surah = ayah.get("surah")
         if isinstance(surah, dict):
-            if surah.get("uuid"):
-                metadata["surah_uuid"] = surah["uuid"]
+            surah_id = surah.get("uuid") or surah.get("id")
+            if surah_id:
+                metadata["surah_uuid"] = surah_id
             if surah.get("number") is not None:
                 metadata["surah"] = surah["number"]
+
+        # New API may provide surah id only at top level.
+        if ayah.get("surah_id") and "surah_uuid" not in metadata:
+            metadata["surah_uuid"] = ayah["surah_id"]
+
+        # New API sometimes provides surah_number at top level.
+        if ayah.get("surah_number") is not None and "surah" not in metadata:
+            metadata["surah"] = ayah["surah_number"]
+
+        # Some takhtit/embedded payloads use surah_id only.
+        if ayah.get("surah_id") and "surah_uuid" not in metadata:
+            metadata["surah_uuid"] = ayah["surah_id"]
 
         breakers = ayah.get("breakers")
         if isinstance(breakers, list):
@@ -306,7 +458,7 @@ class NatiqProvider:
         return metadata
 
     def _resolve_surah(self, metadata: dict[str, Any]) -> dict[str, Any]:
-        surah_uuid = metadata.get("surah_uuid")
+        surah_uuid = metadata.get("surah_uuid") or metadata.get("surah_id")
 
         if surah_uuid:
             surah = self._cache.surah_uuid_map.get(surah_uuid)
@@ -314,11 +466,13 @@ class NatiqProvider:
                 return surah
 
         surah_number = metadata.get("surah")
+        if surah_number is None:
+            surah_number = metadata.get("surah_number")
 
         if surah_number is None:
             return {}
 
-        return self._cache.surah_map.get(surah_number, {})
+        return self._cache.surah_map.get(int(surah_number), {})
 
     @staticmethod
     def _get_surah_name(surah: dict[str, Any]) -> str:
@@ -437,9 +591,9 @@ class NatiqProvider:
 
     def _build_ayah_from_item(self, ayah: dict[str, Any]) -> Ayah:
         metadata = self._get_ayah_metadata(ayah)
-        surah_number = metadata.get("surah", 0)
-        ayah_number = metadata.get("ayah", ayah.get("number", 0))
-        ayah_uuid = ayah.get("uuid", "")
+        surah_number = int(metadata.get("surah") or 0)
+        ayah_number = int(metadata.get("ayah") or ayah.get("number") or 0)
+        ayah_uuid = str(ayah.get("uuid") or ayah.get("id") or "")
 
         translation_item = self._cache.translation_map.get(ayah_uuid, {})
         translation = translation_item.get("text")
@@ -458,7 +612,7 @@ class NatiqProvider:
             ),
             uuid=ayah_uuid,
             translation=translation,
-            surah_uuid=surah.get("uuid", ""),
+            surah_uuid=str(surah.get("uuid") or surah.get("id") or ""),
             surah_name=self._get_surah_name(surah),
             surah_number=surah_number,
             surah_period=self._get_surah_period(surah),
