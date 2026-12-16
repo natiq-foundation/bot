@@ -77,7 +77,7 @@ class NatiqProvider:
         if isinstance(data, list):
             for item in data:
                 if isinstance(item, dict):
-                    u = item.get("uuid")
+                    u = item.get("id")
                     if isinstance(u, str) and u:
                         uuids.append(u)
 
@@ -100,7 +100,7 @@ class NatiqProvider:
             response = await self._get_with_retry(
                 "/ayahs/",
                 params={
-                    "mushaf": self._settings.QURAN_MUSHAF,
+                    "rasm_ol_mushaf": self._settings.QURAN_MUSHAF,
                     "offset": offset,
                     "limit": limit,
                 },
@@ -150,7 +150,7 @@ class NatiqProvider:
 
                 added = 0
                 for item in items:
-                    item_uuid = item.get("uuid")
+                    item_uuid = item.get("id")
                     if isinstance(item_uuid, str) and item_uuid:
                         if item_uuid in seen:
                             continue
@@ -182,7 +182,7 @@ class NatiqProvider:
         response = await self._get_with_retry(
             "/surahs/",
             params={
-                "mushaf": self._settings.QURAN_MUSHAF,
+                "rasm_ol_mushaf": self._settings.QURAN_MUSHAF,
             },
         )
 
@@ -197,7 +197,7 @@ class NatiqProvider:
                 "/translations/",
                 params={
                     "language": self._settings.QURAN_TRANSLATION_LANGUAGE,
-                    "mushaf": self._settings.QURAN_MUSHAF,
+                    "rasm_ol_mushaf": self._settings.QURAN_MUSHAF,
                 },
             )
 
@@ -224,7 +224,7 @@ class NatiqProvider:
             if selected is None:
                 selected = translations[0]
 
-            translation_uuid = selected.get("uuid")
+            translation_uuid = selected.get("id")
 
             if not translation_uuid:
                 return []
@@ -262,7 +262,7 @@ class NatiqProvider:
             return []
 
     def _get_ayah_metadata(self, ayah: dict[str, Any]) -> dict[str, Any]:
-        ayah_uuid = ayah.get("uuid")
+        ayah_uuid = ayah.get("id")
 
         if ayah_uuid:
             metadata = self._cache.takhtit_map.get(ayah_uuid)
@@ -279,14 +279,15 @@ class NatiqProvider:
 
         number = ayah.get("number")
         if number is not None:
-            metadata["ayah"] = number
+            metadata["ayah_number"] = number
 
         surah = ayah.get("surah")
         if isinstance(surah, dict):
-            if surah.get("uuid"):
-                metadata["surah_uuid"] = surah["uuid"]
+            if surah.get("id"):
+                metadata["surah_id"] = surah["id"]
+
             if surah.get("number") is not None:
-                metadata["surah"] = surah["number"]
+                metadata["surah_number"] = surah["number"]
 
         breakers = ayah.get("breakers")
         if isinstance(breakers, list):
@@ -306,14 +307,14 @@ class NatiqProvider:
         return metadata
 
     def _resolve_surah(self, metadata: dict[str, Any]) -> dict[str, Any]:
-        surah_uuid = metadata.get("surah_uuid")
+        surah_uuid = metadata.get("surah_id")
 
         if surah_uuid:
             surah = self._cache.surah_uuid_map.get(surah_uuid)
             if surah:
                 return surah
 
-        surah_number = metadata.get("surah")
+        surah_number = metadata.get("surah_number")
 
         if surah_number is None:
             return {}
@@ -437,9 +438,9 @@ class NatiqProvider:
 
     def _build_ayah_from_item(self, ayah: dict[str, Any]) -> Ayah:
         metadata = self._get_ayah_metadata(ayah)
-        surah_number = metadata.get("surah", 0)
-        ayah_number = metadata.get("ayah", ayah.get("number", 0))
-        ayah_uuid = ayah.get("uuid", "")
+        surah_number = metadata.get("surah_number", 0)
+        ayah_number = metadata.get("ayah_number", ayah.get("number", 0))
+        ayah_uuid = ayah.get("id", "")
 
         translation_item = self._cache.translation_map.get(ayah_uuid, {})
         translation = translation_item.get("text")
@@ -458,7 +459,7 @@ class NatiqProvider:
             ),
             uuid=ayah_uuid,
             translation=translation,
-            surah_uuid=surah.get("uuid", ""),
+            surah_uuid=surah.get("id", ""),
             surah_name=self._get_surah_name(surah),
             surah_number=surah_number,
             surah_period=self._get_surah_period(surah),
@@ -531,7 +532,7 @@ class NatiqProvider:
 
         # Fall back to a scan if the index is incomplete.
         for ayah in self._cache.ayahs:
-            if ayah.get("uuid") != ayah_uuid:
+            if ayah.get("id") != ayah_uuid:
                 continue
 
             page = self._get_ayah_metadata(ayah).get("page")
@@ -576,7 +577,7 @@ class NatiqProvider:
             (
                 index
                 for index, ayah in enumerate(self._cache.ayahs)
-                if ayah.get("uuid") == current_uuid
+                if ayah.get("id") == current_uuid
             ),
             None,
         )

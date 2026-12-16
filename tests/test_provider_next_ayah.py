@@ -30,24 +30,24 @@ def make_provider(
 def test_next_ayah_returns_following_ayah_from_same_surah() -> None:
     provider = make_provider(
         ayahs=[
-            {"uuid": "1", "text": "first", "number": 1},
-            {"uuid": "2", "text": "second", "number": 2},
-            {"uuid": "3", "text": "third", "number": 3},
+            {"id": "1", "text": "first", "number": 1},
+            {"id": "2", "text": "second", "number": 2},
+            {"id": "3", "text": "third", "number": 3},
         ],
         takhtits=[
-            {"uuid": "1", "surah": 4, "ayah": 14, "surah_uuid": "surah-4"},
-            {"uuid": "2", "surah": 4, "ayah": 15, "surah_uuid": "surah-4"},
-            {"uuid": "3", "surah": 5, "ayah": 1, "surah_uuid": "surah-5"},
+            {"id": "1", "surah_number": 4, "ayah_number": 14, "surah_id": "surah-4"},
+            {"id": "2", "surah_number": 4, "ayah_number": 15, "surah_id": "surah-4"},
+            {"id": "3", "surah_number": 5, "ayah_number": 1, "surah_id": "surah-5"},
         ],
         surahs=[
             {
-                "uuid": "surah-4",
+                "id": "surah-4",
                 "number": 4,
                 "name": "النساء",
                 "location": "madani",
             },
             {
-                "uuid": "surah-5",
+                "id": "surah-5",
                 "number": 5,
                 "name": "المائدة",
                 "location": "madani",
@@ -69,24 +69,42 @@ def test_next_ayah_returns_following_ayah_from_same_surah() -> None:
 def test_get_ayahs_by_first_ayah_uuid_returns_same_page() -> None:
     provider = make_provider(
         ayahs=[
-            {"uuid": "1", "text": "first", "number": 1},
-            {"uuid": "2", "text": "second", "number": 2},
-            {"uuid": "3", "text": "third", "number": 3},
+            {"id": "1", "text": "first", "number": 1},
+            {"id": "2", "text": "second", "number": 2},
+            {"id": "3", "text": "third", "number": 3},
         ],
         takhtits=[
-            {"uuid": "1", "surah": 4, "ayah": 14, "surah_uuid": "surah-4", "page": 77},
-            {"uuid": "2", "surah": 4, "ayah": 15, "surah_uuid": "surah-4", "page": 77},
-            {"uuid": "3", "surah": 5, "ayah": 1, "surah_uuid": "surah-5", "page": 78},
+            {
+                "id": "1",
+                "surah_number": 4,
+                "ayah_number": 14,
+                "surah_id": "surah-4",
+                "page": 77,
+            },
+            {
+                "id": "2",
+                "surah_number": 4,
+                "ayah_number": 15,
+                "surah_id": "surah-4",
+                "page": 77,
+            },
+            {
+                "id": "3",
+                "surah_number": 5,
+                "ayah_number": 1,
+                "surah_id": "surah-5",
+                "page": 78,
+            },
         ],
         surahs=[
             {
-                "uuid": "surah-4",
+                "id": "surah-4",
                 "number": 4,
                 "name": "النساء",
                 "location": "madani",
             },
             {
-                "uuid": "surah-5",
+                "id": "surah-5",
                 "number": 5,
                 "name": "المائدة",
                 "location": "madani",
@@ -102,13 +120,19 @@ def test_get_ayahs_by_first_ayah_uuid_returns_same_page() -> None:
 
 def test_get_ayahs_by_first_ayah_uuid_returns_empty_for_unknown_uuid() -> None:
     provider = make_provider(
-        ayahs=[{"uuid": "1", "text": "first", "number": 1}],
+        ayahs=[{"id": "1", "text": "first", "number": 1}],
         takhtits=[
-            {"uuid": "1", "surah": 4, "ayah": 14, "surah_uuid": "surah-4", "page": 77}
+            {
+                "id": "1",
+                "surah_number": 4,
+                "ayah_number": 14,
+                "surah_id": "surah-4",
+                "page": 77,
+            }
         ],
         surahs=[
             {
-                "uuid": "surah-4",
+                "id": "surah-4",
                 "number": 4,
                 "name": "النساء",
                 "location": "madani",
@@ -127,15 +151,17 @@ def test_provider_strips_bismillah_when_it_is_the_first_ayah() -> None:
     provider = make_provider(
         ayahs=[
             {
-                "uuid": "1",
+                "id": "1",
                 "text": f"{bismillah_text} {remaining_text}",
                 "number": 1,
             }
         ],
-        takhtits=[{"uuid": "1", "surah": 1, "ayah": 1, "surah_uuid": "surah-1"}],
+        takhtits=[
+            {"id": "1", "surah_number": 1, "ayah_number": 1, "surah_id": "surah-1"}
+        ],
         surahs=[
             {
-                "uuid": "surah-1",
+                "id": "surah-1",
                 "number": 1,
                 "name": "الفاتحة",
                 "location": "makki",
@@ -158,11 +184,13 @@ def test_provider_shows_bismillah_line_for_first_ayah_when_not_counted_as_ayah()
     bismillah_text = "fixture bismillah"
     ayah_text = "fixture first ayah body"
     provider = make_provider(
-        ayahs=[{"uuid": "1", "text": ayah_text, "number": 1}],
-        takhtits=[{"uuid": "1", "surah": 55, "ayah": 1, "surah_uuid": "surah-55"}],
+        ayahs=[{"id": "1", "text": ayah_text, "number": 1}],
+        takhtits=[
+            {"id": "1", "surah_number": 55, "ayah_number": 1, "surah_id": "surah-55"}
+        ],
         surahs=[
             {
-                "uuid": "surah-55",
+                "id": "surah-55",
                 "number": 55,
                 "name": "الرحمن",
                 "location": "madani",
@@ -182,11 +210,13 @@ def test_provider_shows_bismillah_line_for_first_ayah_when_not_counted_as_ayah()
 
 def test_provider_does_not_show_bismillah_line_when_surah_has_no_bismillah() -> None:
     provider = make_provider(
-        ayahs=[{"uuid": "1", "text": "fixture first ayah body", "number": 1}],
-        takhtits=[{"uuid": "1", "surah": 9, "ayah": 1, "surah_uuid": "surah-9"}],
+        ayahs=[{"id": "1", "text": "fixture first ayah body", "number": 1}],
+        takhtits=[
+            {"id": "1", "surah_number": 9, "ayah_number": 1, "surah_id": "surah-9"}
+        ],
         surahs=[
             {
-                "uuid": "surah-9",
+                "id": "surah-9",
                 "number": 9,
                 "name": "التوبة",
                 "location": "madani",
