@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     - DATABASE_URL: PostgreSQL connection URL
     - REDIS_URL: Redis connection URL
     - LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR)
-    - QURAN_MUSHAF: Quran script (default: hafs)
+    - QURAN_MUSHAF: Quran script slug (default: u)
     - QURAN_TRANSLATION_LANGUAGE: Translation language (default: fa)
     - NATIQ_API_TIMEOUT: API timeout in seconds (default: 120)
     """
@@ -49,14 +49,13 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://redis:6379/0"
 
     # Natiq API
-    NATIQ_API_URL: str = "https://api.natiq.net/"
     NATIQ_PRIMARY_API: str = "https://api.natiq.net/"
     NATIQ_SECONDARY_API: str | None = None
     NATIQ_API_TOKEN: str | None = None
     NATIQ_API_TIMEOUT: int = 120
 
     # Quran
-    QURAN_MUSHAF: str = "hafs"
+    QURAN_MUSHAF: str = "u"
     QURAN_TRANSLATION_LANGUAGE: str = "fa"
     QURAN_TRANSLATOR: str | None = None
 

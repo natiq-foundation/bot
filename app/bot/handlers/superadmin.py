@@ -99,7 +99,7 @@ async def _build_admin_dashboard(
 
     bot_api_info = (
         f"📍 Base URL: {settings.BOT_API}\n"
-        f"🌐 Natiq API: {settings.NATIQ_API_URL}\n"
+        f"🌐 Natiq API: {settings.NATIQ_PRIMARY_API}\n"
         f"🔑 API Key: {'✅ Provided' if settings.BOT_TOKEN else '❌ Missing'}"
     )
 

@@ -22,13 +22,15 @@ def upgrade() -> None:
     # Older deployments created chat_admins without the constraint declared by
     # the SQLAlchemy model. Remove duplicate rows before creating it so this
     # migration is safe for databases that already contain admin records.
-    op.execute("""
+    op.execute(
+        """
         DELETE FROM chat_admins a
         USING chat_admins b
         WHERE a.uuid > b.uuid
           AND a.chat_id = b.chat_id
           AND a.admin_telegram_id = b.admin_telegram_id
-        """)
+        """
+    )
     op.create_unique_constraint(
         _CONSTRAINT,
         "chat_admins",
