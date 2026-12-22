@@ -179,17 +179,33 @@ class NatiqProvider:
     async def list_surahs(self) -> list[dict[str, Any]]:
         logger.info("Loading surahs...")
 
-        response = await self._get_with_retry(
-            "/surahs/",
-            params={
-                "rasm_ol_mushaf": self._settings.QURAN_MUSHAF,
-            },
-        )
+        results: list[dict[str, Any]] = []
+        offset = 0
+        limit = 200
 
-        surahs = self._extract_list(response.json())
+        while True:
+            response = await self._get_with_retry(
+                "/surahs/",
+                params={
+                    "rasm_ol_mushaf": self._settings.QURAN_MUSHAF,
+                    "offset": offset,
+                    "limit": limit,
+                },
+            )
+            surahs = self._extract_list(response.json())
 
-        logger.info("Loaded %s surahs", len(surahs))
-        return surahs
+            if not surahs:
+                break
+
+            results.extend(surahs)
+
+            if len(surahs) < limit:
+                break
+
+            offset += len(surahs)
+
+        logger.info("Loaded %s surahs", len(results))
+        return results
 
     async def list_translations(self) -> list[dict[str, Any]]:
         try:
